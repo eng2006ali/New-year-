@@ -18,9 +18,9 @@ const phrase=i=>words[(i%words.length+words.length)%words.length];
 
 let renderer,scene,camera,clock;
 let petalGroups=[],leafGroups=[],stemGroup,particleSystem,halo,flowerRoot;
-let playing=false,muted=false,startTime=0,raf=0;
+let playing=false,muted=false,startTime=0,raf=0,coreGroup;
 let pointer=null,pinchStart=null,zoom=1,panX=0,panY=0;
-let initialCameraZ=12.6;
+let initialCameraZ=12.6, cameraZoom=1, audioDriven=false, particleBase=null, particleTargets=null, touchPoints=new Map(), lastPinch=0;
 
 function makeWordCanvas(kind,index=0){
  const c=document.createElement('canvas');
@@ -140,18 +140,34 @@ function createFlower(){
    group.rotation.x=0.02;group.scale.setScalar(.02);flowerRoot.add(group);petalGroups.push(group);id++;
   }
  }
+ // Golden flower heart and delicate pollen filaments, revealed as the petals open.
+ coreGroup=new THREE.Group();coreGroup.position.set(0,5.35,0);coreGroup.scale.setScalar(.001);flowerRoot.add(coreGroup);
+ const heartMat=new THREE.MeshPhysicalMaterial({color:0x8b3b12,roughness:.42,metalness:.08,clearcoat:.35});
+ const heart=new THREE.Mesh(new THREE.SphereGeometry(.22,24,18),heartMat);heart.position.set(0,.13,0);heart.scale.set(.9,.7,.9);coreGroup.add(heart);
+ const pollenMat=new THREE.MeshStandardMaterial({color:0xf6c85e,roughness:.48,emissive:0x4a2300,emissiveIntensity:.22});
+ for(let n=0;n<6;n++){
+  const a=n/6*Math.PI*2,h=.48+(.08*Math.sin(n*3));
+  const filament=new THREE.Mesh(new THREE.CylinderGeometry(.018,.025,h,8),new THREE.MeshStandardMaterial({color:0xb66a25,roughness:.55}));
+  filament.position.set(Math.cos(a)*.20,.30+h*.32,Math.sin(a)*.20);filament.rotation.z=Math.cos(a)*-.28;filament.rotation.x=Math.sin(a)*.28;coreGroup.add(filament);
+  const pollen=new THREE.Mesh(new THREE.SphereGeometry(.075,12,10),pollenMat);
+  pollen.position.set(Math.cos(a)*.27,.30+h*.62,Math.sin(a)*.27);coreGroup.add(pollen);
+ }
  // Sepal collar under the bloom.
  const collar=new THREE.Mesh(new THREE.ConeGeometry(.42,.48,32),new THREE.MeshStandardMaterial({color:0x387c1c,roughness:.7}));
  collar.position.y=4.52;collar.rotation.x=Math.PI;flowerRoot.add(collar);
 }
 function createParticles(){
- const count=1600,positions=new Float32Array(count*3),colors=new Float32Array(count*3),sizes=[];
+ const count=1900,positions=new Float32Array(count*3),colors=new Float32Array(count*3);
+ particleBase=new Float32Array(count*3);particleTargets=new Float32Array(count*3);
  for(let i=0;i<count;i++){
-  positions[i*3]=rand(-8,8);positions[i*3+1]=rand(-2,10);positions[i*3+2]=rand(-5,5);
-  const c=new THREE.Color().setHSL(rand(.94,1),rand(.55,.95),rand(.48,.75));colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
+  const x=rand(-9,9),y=rand(-2,10),z=rand(-5,5);
+  positions.set([x,y,z],i*3);particleBase.set([x,y,z],i*3);
+  const angle=i*2.399963,rad=.22+Math.sqrt(i/count)*1.35;
+  particleTargets.set([Math.cos(angle)*rad,4.9+rand(-.9,1.6),Math.sin(angle)*rad],i*3);
+  const c=new THREE.Color().setHSL(rand(.95,1),rand(.5,.9),rand(.55,.8));colors.set([c.r,c.g,c.b],i*3);
  }
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(positions,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
- const mat=new THREE.PointsMaterial({size:.025,vertexColors:true,transparent:true,opacity:.75,blending:THREE.AdditiveBlending,depthWrite:false});
+ const mat=new THREE.PointsMaterial({size:.022,vertexColors:true,transparent:true,opacity:.8,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true});
  particleSystem=new THREE.Points(geo,mat);scene.add(particleSystem);
 }
 function createHalo(){
@@ -162,45 +178,47 @@ function createHalo(){
 }
 function init(){
  renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
- renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight,false);
- renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;
+ renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.75));renderer.setSize(innerWidth,innerHeight,false);
+ renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
  scene=new THREE.Scene();scene.background=new THREE.Color(0x030204);scene.fog=new THREE.FogExp2(0x080308,.025);
  camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.1,100);camera.position.set(0,3.5,initialCameraZ);camera.lookAt(0,3.3,0);
  scene.add(new THREE.AmbientLight(0x5d3340,1.25));
- const key=new THREE.DirectionalLight(0xffc2c8,3.1);key.position.set(-3,8,5);scene.add(key);
+ const key=new THREE.DirectionalLight(0xffc2c8,3.0);key.position.set(-3,8,5);key.castShadow=true;key.shadow.mapSize.set(1024,1024);scene.add(key);
  const red=new THREE.PointLight(0xff173d,95,13,2);red.position.set(0,6.3,-2.4);scene.add(red);
  const rim=new THREE.PointLight(0xff5d70,42,9,2);rim.position.set(3,5,2);scene.add(rim);
  const green=new THREE.PointLight(0x65ff32,34,8,2);green.position.set(-2,2,-1);scene.add(green);
- const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshBasicMaterial({color:0x030204}));floor.rotation.x=-Math.PI/2;floor.position.y=-.05;scene.add(floor);
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x070408,roughness:.9,metalness:.05}));floor.rotation.x=-Math.PI/2;floor.position.y=-.05;floor.receiveShadow=true;scene.add(floor);
  createFlower();createParticles();createHalo();clock=new THREE.Clock();
 }
 function update(t,dt){
- const stemProgress=ease((t-2)/5);
+ const stemProgress=ease((t-1.5)/5.2);\n coreGroup.scale.setScalar(Math.max(.001,ease((t-13.5)/4.5)));
  stemGroup.scale.y=Math.max(.001,stemProgress);
- stemGroup.position.y=.18;
- leafGroups.forEach((o,i)=>{let p=ease((t-5-o.delay)/4);o.group.scale.setScalar(Math.max(.001,p));o.group.rotation.z=(i===0?-.48:.50)*(1+.12*Math.sin(t*1.1))});
- petalGroups.forEach((p,i)=>{
-  const delay=p.userData.delay;
-  const open=ease((t-(9+delay))/9);
-  const bud=ease((t-4-delay*.2)/4);
-  p.scale.setScalar(Math.max(.001,bud));
-  p.rotation.x=.025+open*(p.userData.front?.68:.52);
-  p.position.y=4.60+(1-open)*.02;
+ stemGroup.rotation.z=.012*Math.sin(t*.7)*stemProgress;
+ leafGroups.forEach((o,i)=>{
+  const p=ease((t-4.4-o.delay)/4.2);
+  o.group.scale.setScalar(Math.max(.001,p));
+  o.group.rotation.z=(i===0?-.48:.50)*(1+.035*Math.sin(t*.8+i));
+  o.group.rotation.x=(i===0?-.08:.08)+.025*Math.sin(t*.65+i);
  });
- const pos=particleSystem.geometry.attributes.position;
+ petalGroups.forEach((p,i)=>{
+  const delay=p.userData.delay,open=ease((t-(8.5+delay))/10.5),bud=ease((t-3.8-delay*.18)/4.4);
+  p.scale.setScalar(Math.max(.001,bud));
+  p.rotation.x=.02+open*(p.userData.front?.82:.63);
+  p.rotation.z=.018*Math.sin(t*.65+i*.7)*open;
+  p.position.y=4.60+Math.sin(t*.7+i)*.012*open;
+ });
+ const pos=particleSystem.geometry.attributes.position,gather=ease((t-.4)/7.2);
  for(let i=0;i<pos.count;i++){
-  let x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
-  if(t<5){const targetX=Math.sin(i*2.399)*(.4+(i%11)*.035),targetY=4.8+(i%17)*.06;let q=ease(t/5)*.012;pos.setXYZ(i,x+(targetX-x)*q,y+(targetY-y)*q,z*.997)}
-  else{pos.setY(i,y+Math.sin(t*.7+i)*.0007)}
+  const k=i*3,bx=particleBase[k],by=particleBase[k+1],bz=particleBase[k+2],tx=particleTargets[k],ty=particleTargets[k+1],tz=particleTargets[k+2];
+  const flutter=Math.sin(t*1.1+i*.37)*.035;
+  pos.setXYZ(i,bx+(tx-bx)*gather+flutter*gather,by+(ty-by)*gather+Math.sin(t*.8+i*.21)*.045*gather,bz+(tz-bz)*gather);
  }
- pos.needsUpdate=true;
- particleSystem.material.opacity=t<5?.8:.18;
- halo.material.opacity=.65+.1*Math.sin(t*1.3);
- // Cinematic camera push toward the petals, then a gentle pull back.
- let push=t>21&&t<29?ease((t-21)/8):t>=29?1-ease((t-29)/5):0;
- camera.position.z=initialCameraZ-3.2*push;
- camera.position.y=3.5-.65*push;
- camera.lookAt(panX,3.3+panY,0);
+ pos.needsUpdate=true;particleSystem.material.opacity=t<8?.78:.16;
+ halo.material.opacity=.55+.10*Math.sin(t*1.1);
+ const push=t>20&&t<28?ease((t-20)/8):t>=28?1-ease((t-28)/5):0;
+ camera.position.z=(initialCameraZ-3.0*push)/cameraZoom;
+ camera.position.y=3.45-.52*push+panY;
+ camera.lookAt(panX,3.28+panY*.35,0);
 }
 function render(){
  if(!playing)return;
@@ -212,17 +230,17 @@ function render(){
  else if(t<19)statusEl.textContent='تتفتح البتلات ثلاثية الأبعاد...';
  else if(t<29)statusEl.textContent='اقترب لقراءة كلمات الحب...';
  else statusEl.textContent='الزهرة مكتملة';
- if(music.duration&&t>music.duration+1){playing=false;return}
+ if(audioDriven&&music.ended){playing=false;return}
  raf=requestAnimationFrame(render);
 }
 async function start(){
  welcome.classList.add('hidden');playing=true;clock.start();clock.elapsedTime=0;clock.oldTime=performance.now()/1000;
- music.currentTime=0;music.muted=muted;
- try{await music.play()}catch(e){statusEl.textContent='تعذر تشغيل الموسيقى؛ تأكد من وجود audio.mp3 بجانب الملفات'}
+ music.currentTime=0;music.muted=muted;audioDriven=false;
+ try{await music.play();audioDriven=true}catch(e){statusEl.textContent='تعذر تشغيل الموسيقى؛ تأكد من وجود audio.mp3 بجانب الملفات'}
  cancelAnimationFrame(raf);raf=requestAnimationFrame(render);
 }
 function resize(){
- if(!renderer)return;renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));renderer.setSize(innerWidth,innerHeight,false);
+ if(!renderer)return;renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.75));renderer.setSize(innerWidth,innerHeight,false);
  camera.aspect=innerWidth/innerHeight;camera.fov=innerHeight>innerWidth?38:34;camera.updateProjectionMatrix();
 }
 init();resize();addEventListener('resize',resize);
@@ -230,8 +248,24 @@ document.querySelector('#start').addEventListener('click',start);
 document.querySelector('#replay').addEventListener('click',start);
 document.querySelector('#sound').addEventListener('click',()=>{muted=!muted;music.muted=muted;document.querySelector('#sound').textContent=muted?'♫ كتم الصوت':'♫ الصوت'});
 document.querySelector('#full').addEventListener('click',()=>{if(!document.fullscreenElement)document.documentElement.requestFullscreen?.();else document.exitFullscreen?.()});
-canvas.addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY}});
-canvas.addEventListener('pointermove',e=>{if(!pointer)return;panX=clamp(panX+(e.clientX-pointer.x)*.004,-1.2,1.2);panY=clamp(panY-(e.clientY-pointer.y)*.004,-.8,.8);pointer={x:e.clientX,y:e.clientY}});
-canvas.addEventListener('pointerup',()=>pointer=null);canvas.addEventListener('pointercancel',()=>pointer=null);
-canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*(e.deltaY<0?1.07:.93),.75,1.6);camera.position.z=initialCameraZ/zoom},{passive:false});
+canvas.addEventListener('pointerdown',e=>{
+ canvas.setPointerCapture?.(e.pointerId);touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(touchPoints.size===1)pointer={x:e.clientX,y:e.clientY};
+ if(touchPoints.size===2){const a=[...touchPoints.values()];lastPinch=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);pointer=null}
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!touchPoints.has(e.pointerId))return;
+ const old=touchPoints.get(e.pointerId);touchPoints.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(touchPoints.size===2){
+  const a=[...touchPoints.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);
+  if(lastPinch>0)cameraZoom=clamp(cameraZoom*(d/lastPinch),.72,1.75);
+  lastPinch=d;pointer=null;
+ }else if(pointer){
+  panX=clamp(panX+(e.clientX-old.x)*.0035,-1.1,1.1);panY=clamp(panY-(e.clientY-old.y)*.0035,-.65,.65);
+  pointer={x:e.clientX,y:e.clientY};
+ }
+});
+function releasePointer(e){touchPoints.delete(e.pointerId);if(touchPoints.size<2)lastPinch=0;pointer=touchPoints.size===1?[...touchPoints.values()][0]:null}
+canvas.addEventListener('pointerup',releasePointer);canvas.addEventListener('pointercancel',releasePointer);
+canvas.addEventListener('wheel',e=>{e.preventDefault();cameraZoom=clamp(cameraZoom*(e.deltaY<0?1.07:.93),.72,1.75)},{passive:false});
 renderer.render(scene,camera);
