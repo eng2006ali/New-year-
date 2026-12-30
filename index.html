@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#030204">
+  <title>زهرة من كلمات الحب</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="experience">
+  <canvas id="scene" aria-label="زهرة ثلاثية الأبعاد تتكون من كلمات الحب"></canvas>
+  <div class="vignette"></div>
+  <header class="brand">
+    <span class="eyebrow">A THOUSAND WORDS · ONE FLOWER</span>
+    <h1>زهرة من كلمات الحب</h1>
+    <p>كل بتلة تحمل كلمة… وكل كلمة تصنع زهرة</p>
+  </header>
+
+  <section class="welcome" id="welcome">
+    <div class="welcome-card">
+      <div class="rose-mark">✿</div>
+      <span class="micro">A FLOWER MADE FOR YOU</span>
+      <h2>قصة حب تنمو أمامك</h2>
+      <p>اضغط لتبدأ الكلمات رحلتها، وتتجمع لتصنع زهرة تتفتح على أنغام الموسيقى.</p>
+      <button id="start" type="button"><span>▶</span> ابدأ التجربة</button>
+      <small>استخدم السماعات لتجربة أجمل</small>
+    </div>
+  </section>
+
+  <div class="interface">
+    <div class="status" id="status">بانتظار البداية</div>
+    <div class="actions">
+      <button id="replay" type="button" title="إعادة العرض">↻ إعادة</button>
+      <button id="sound" type="button" title="الصوت">♫ الصوت</button>
+      <button id="full" type="button" title="ملء الشاشة">⛶</button>
+    </div>
+  </div>
+  <div class="hint" id="hint">اسحب لتحريك المشهد · استخدم إصبعين للتكبير</div>
+  <audio id="music" src="audio.mp3" preload="auto"></audio>
+</main>
+<script type="module" src="script.js"></script>
+</body>
+</html>
